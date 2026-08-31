@@ -64,6 +64,26 @@ original_list: list[dict[str, str]] = [
 
 
 class TestMergeManager:
+    @staticmethod
+    def _entry(
+        source: str,
+        rank: str,
+        level: str,
+        word: str,
+        part_of_speech: str,
+        explanation: str,
+        hanja: str = "",
+    ) -> dict[str, str]:
+        return {
+            "source": source,
+            "rank": rank,
+            "level": level,
+            "word": word,
+            "part_of_speech": part_of_speech,
+            "explanation": explanation,
+            "hanja": hanja,
+        }
+
     def test_initialization(
         self, merge_manager_instance: merge_manager.MergeManager
     ) -> None:
@@ -157,6 +177,7 @@ class TestMergeManager:
     @pytest.mark.parametrize(
         "entries, expected",
         [
+            ([], []),
             (["교육 프로그램", "program"], ["교육 프로그램", "program"]),
             (["~를 흘리다", "를 흘리다"], ["~를 흘리다"]),
             (["", "에 지치다"], ["에 지치다"]),
@@ -201,6 +222,75 @@ class TestMergeManager:
         assert result[0]["topik_level"] == ""
         assert result[1]["nikl_level"] == ""
         assert result[1]["topik_level"] == "중급"
+
+    def test__merge_entry_values(self, merge_manager_instance: merge_manager.MergeManager) -> None:
+        cls: merge_manager.MergeManager = merge_manager_instance
+        # ignoring type to be able to test private method
+        merged: dict[str, str] = cls._merge_entry_values(  # type: ignore
+            nikl=self._entry("nikl", "1195", "A", "게임", "명사", "game"),
+            topik=self._entry("topik", "", "초급", "게임", "명사", "컴퓨터 게임"),
+        )
+        # distinct explanations are joined with "; " and sorted
+        assert merged["explanation"] == "game; 컴퓨터 게임"
+        # NIKL provides the rank and levels stay in their own columns
+        assert merged["rank"] == "1195"
+        assert merged["nikl_level"] == "A"
+        assert merged["topik_level"] == "초급"
+        assert merged["hanja"] == ""
+
+    def test__merge_entry_values_hanja_and_dedupe(
+        self, merge_manager_instance: merge_manager.MergeManager
+    ) -> None:
+        cls: merge_manager.MergeManager = merge_manager_instance
+        # ignoring type to be able to test private method
+        merged: dict[str, str] = cls._merge_entry_values(  # type: ignore
+            nikl=self._entry("nikl", "", "B", "가격", "명사", "", "價格"),
+            topik=self._entry("topik", "", "중급", "가격", "명사", "이 비싸다"),
+        )
+        # empty explanation is dropped, hanja falls back across sources
+        assert merged["explanation"] == "이 비싸다"
+        assert merged["hanja"] == "價格"
+
+        merged: dict[str, str] = cls._merge_entry_values(  # type: ignore
+            nikl=self._entry("nikl", "", "B", "사과", "명사", "apple"),
+            topik=self._entry("topik", "", "초급", "사과", "명사", "apple"),
+        )
+        # identical explanations are deduped, no stray "; "
+        assert merged["explanation"] == "apple"
+
+    def test_merge_entries_same_source_not_merged(
+        self, merge_manager_instance: merge_manager.MergeManager
+    ) -> None:
+        cls: merge_manager.MergeManager = merge_manager_instance
+        cls.load_entries(
+            entries=[
+                self._entry("nikl", "1", "A", "사과", "명사", "apple"),
+                self._entry("nikl", "2", "B", "사과", "명사", "red fruit"),
+            ]
+        )
+        cls.merge_entries()
+
+        entries: list[dict[str, str]] = cls.get_entries()
+        # two NIKL entries are kept, each attributed to NIKL
+        assert len(entries) == 2
+        assert {entry["nikl_level"] for entry in entries} == {"A", "B"}
+        assert all(entry["topik_level"] == "" for entry in entries)
+
+    def test_merge_entries_more_than_two(
+        self, merge_manager_instance: merge_manager.MergeManager
+    ) -> None:
+        cls: merge_manager.MergeManager = merge_manager_instance
+        cls.load_entries(
+            entries=[
+                self._entry("nikl", "1", "A", "사과", "명사", "apple"),
+                self._entry("topik", "", "초급", "사과", "명사", "apple"),
+                self._entry("nikl", "2", "B", "사과", "명사", "red fruit"),
+            ]
+        )
+        cls.merge_entries()
+
+        # not a clean 1 NIKL + 1 TOPIK pair, so all entries are kept
+        assert len(cls.get_entries()) == 3
 
     def test_merge_entries(self, merge_manager_instance: merge_manager.MergeManager) -> None:
         cls: merge_manager.MergeManager = merge_manager_instance
@@ -268,3 +358,29 @@ class TestMergeManager:
         assert len(content) == 4
         assert "1200\t바나나\t명사\t\tbanana\t\t초급" in content
         assert "500\t사과\t명사\t沙果\tapple\tA\t" in content
+
+    def test_create_tsv_sorts_and_is_repeatable(
+        self,
+        merge_manager_instance: merge_manager.MergeManager,
+        tmp_path: Path,
+    ) -> None:
+        cls: merge_manager.MergeManager = merge_manager_instance
+        cls.load_entries(
+            entries=[
+                self._entry("nikl", "", "A", "사과", "명사", "apple"),
+                self._entry("topik", "", "초급", "banana", "명사", "banana"),
+                self._entry("nikl", "", "B", "가게", "명사", "store"),
+            ]
+        )
+        cls.merge_entries()
+
+        file_path: Path = tmp_path / "results.tsv"
+        cls.create_tsv(file_path=str(file_path))
+        # words sort by their hangul characters; hangul-free words come first
+        words: list[str] = [line.split("\t")[1] for line in file_path.read_text(encoding="utf-8").splitlines()[1:]]
+        assert words == ["banana", "가게", "사과"]
+
+        # a second call must not crash (source/level already consumed)
+        cls.create_tsv(file_path=str(file_path))
+        words: list[str] = [line.split("\t")[1] for line in file_path.read_text(encoding="utf-8").splitlines()[1:]]
+        assert words == ["banana", "가게", "사과"]

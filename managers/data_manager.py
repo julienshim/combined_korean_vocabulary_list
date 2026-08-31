@@ -21,8 +21,8 @@ class DataManager:
     def load_from_tsv_dir(self, directory: str) -> None:
         """Load every .tsv file found in a directory."""
         for filename in os.listdir(directory):
-            if filename.endswith(".tsv"):
-                file_path: str = os.path.join(directory, filename)
+            file_path: str = os.path.join(directory, filename)
+            if filename.endswith(".tsv") and os.path.isfile(file_path):
                 self.load_from_tsv_file(file_path)
 
     def load_from_tsv_file(self, file_path: str) -> None:
@@ -128,10 +128,8 @@ class DataManager:
 
     def _process_explanation(self, explanation: str) -> dict[str, str]:
         """Split an explanation into explanation/hanja and apply known error corrections."""
-        result: dict[str, str] = {"explanation": explanation, "hanja": ""}
-
         if not explanation:
-            return result
+            return {"explanation": "", "hanja": ""}
 
         error_reference: dict[str, str] = {
             "를 g다": "를 하다",
@@ -140,12 +138,10 @@ class DataManager:
             "대적할 만함": "대적할 만한",
         }
 
-        # Error Correction
-        explanation = (
-            error_reference[explanation]
-            if explanation in error_reference
-            else explanation
-        )
+        # Error Correction (must happen before the result is built)
+        explanation = error_reference.get(explanation, explanation)
+
+        result: dict[str, str] = {"explanation": explanation, "hanja": ""}
 
         # Handle Hanja
         if language_utils.detect_languages(

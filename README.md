@@ -1,5 +1,7 @@
 # Korean Vocabulary Database Seed (Version 2026.08.30)
 
+[![Test](https://github.com/julienshim/combined_korean_word_list/actions/workflows/test.yml/badge.svg)](https://github.com/julienshim/combined_korean_word_list/actions/workflows/test.yml)
+
 Using Python 3 to programmatically combine vocabulary lists from the National Institute of the Korean Language and TOPIK, outputting to TSV for future database seeding.
 
 ## Original Sources
@@ -11,19 +13,57 @@ Using Python 3 to programmatically combine vocabulary lists from the National In
 * [토픽 어휘 목록_공개 목록.xlsx (2015)](https://www.topik.go.kr/usr/cmm/subLocation.do?menuSeq=2110503&boardSeq=64217)
 
 
-## Output File
+## Output
 
-[Combined NIKL/TOPIK Vocabulary List (.tsv)](https://github.com/julienshim/combined_korean_word_list/blob/master/results.tsv)
+The combined list is [`results.tsv`](https://github.com/julienshim/combined_korean_word_list/blob/master/results.tsv): 7,497 entries, tab-separated, UTF-8.
+
+| Column             | Meaning                                                                                                     |
+|--------------------|-------------------------------------------------------------------------------------------------------------|
+| `rank`             | NIKL 순위 (rank); empty for TOPIK-only words                                                                  |
+| `word`             | Korean word; homographs carry a disambiguating number (e.g. `가구03`, `가구04`)                                   |
+| `part_of_speech`   | Normalized part of speech; a word with several functions occupies one row per function                        |
+| `hanja`            | Hanja split out of the explanation, when present                                                              |
+| `explanation`      | Merged definition/example phrase; distinct explanations are joined with `"; "`                                |
+| `nikl_level`       | NIKL 등급: `A` (beginner), `B` (intermediate), `C` (advanced); empty when the word is not in NIKL              |
+| `topik_level`      | TOPIK 수준: `초급` (TOPIK I), `중급` (TOPIK II, from intermediate on); empty when the word is not in TOPIK         |
+
+Sample rows:
+
+```
+rank	word	part_of_speech	hanja	explanation	nikl_level	topik_level
+1195	가게	명사		에 가다	A	초급
+2986	가구03	명사	家口		C	
+```
+
+Statistics:
+
+* 7,497 entries: 4,460 in both lists (merged into one row), 1,505 NIKL-only, 1,532 TOPIK-only
+* NIKL levels: A 982, B 2,111, C 2,872
+* TOPIK levels: 초급 1,963, 중급 4,029
+
+## License
+
+The code in this repository is available under the [MIT License](LICENSE).
+
+This repository intentionally does **not** host the NIKL/TOPIK source lists; all rights in those lists remain with the National Institute of the Korean Language and the TOPIK institute. Obtain them from the official sources above. `results.tsv` is a derived work produced by this repository's pipeline.
 
 ## Testing
 
-Tests use `pytest` (see `requirements-dev.txt`) and read the raw source files from `data/raw/` (download links above). Tests are skipped gracefully when `data/raw/` is missing.
+Tests use `pytest` (see `requirements-dev.txt`). File-based tests read the source lists from `data/raw/` (download them from the Original Sources above); they skip gracefully when that data is missing, and the source lists are intentionally not committed to this repository.
 
 ```
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
+
+To verify that `results.tsv` matches a fresh run of the pipeline (requires the data in `data/raw/`):
+
+```
+.venv/bin/python main.py -n "data/raw/한국어 학습용 어휘 목록.tsv" -t "data/raw/토픽 어휘 목록_공개 목록" -r /tmp/results.tsv && diff -u results.tsv /tmp/results.tsv
+```
+
+CI (`.github/workflows/test.yml`) runs the data-independent subset of the suite on Python 3.9 and 3.12.
 
 ## Keys
 
@@ -240,12 +280,20 @@ During the data filtering process, several errors were identified and manually c
 
 #### Bug Fixes
 - **Swapped level columns**: `nikl_level` and `topik_level` were interchanged in `results.tsv`. Entries are now tagged with their source (`nikl`/`topik`) by `DataManager`, and `MergeManager` uses that tag instead of guessing from the level value. `results.tsv` was regenerated.
+- **Silent error corrections**: the explanation error map (e.g. `를 g다` -> `를 하다`) corrected a local variable only, so none of the four known typos was ever applied. The correction now runs before the result is built and `results.tsv` was regenerated (4 rows fixed).
 - **Robust explanation splitting**: explanations containing multiple periods no longer crash the split, and TSV files are now explicitly read and written as UTF-8.
 - **Unknown part of speech** values now raise a clear `ValueError` instead of an opaque `KeyError`.
 
 #### Testing
 - Tests no longer depend on machine-specific absolute paths. They resolve `data/raw/` relative to the repository and skip gracefully when the raw data is missing.
-- Added assertions that each level column only contains values from its own source, plus tests for `merge_entries`, `_expand_entries`, and `create_tsv`.
+- Added assertions that each level column only contains values from its own source, plus tests for `merge_entries`, `_expand_entries`, `create_tsv`, the error-correction map, and invariants of the committed `results.tsv`.
+
+#### CI
+- Added GitHub Actions (`.github/workflows/test.yml`) running the data-independent subset of the suite on Python 3.9 and 3.12. The source lists are intentionally not hosted in this repository, so file-based tests run locally (see the verify command in Testing).
+
+#### Documentation
+- Added an Output section with column descriptions, sample rows, and entry statistics.
+- Added the MIT license and a note clarifying that the source lists are not redistributed here.
 
 #### Code
 - Merged the untracked `data_manager_new.py` experiment into `data_manager.py` and removed the duplicate.

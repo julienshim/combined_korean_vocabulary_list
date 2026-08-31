@@ -59,6 +59,55 @@ class TestDataManager:
         result: int = len(cls.entries)
         assert result == expected
 
+    def test_load_from_tsv_dir_ignores_non_tsv(
+        self,
+        data_manager_instance: data_manager.DataManager,
+        tmp_path: Path,
+    ) -> None:
+        (tmp_path / "notes.txt").write_text("not a tsv", encoding="utf-8")
+        (tmp_path / "sub.tsv").mkdir()  # directory ending in .tsv must be skipped
+        (tmp_path / "data.tsv").write_text(
+            "순위\t단어\t품사\t풀이\t등급\n1\t가게\t명\t에 가다\tA\n",
+            encoding="utf-8",
+        )
+
+        data_manager_instance.load_from_tsv_dir(directory=str(tmp_path))
+        assert [entry["word"] for entry in data_manager_instance.entries] == ["가게"]
+
+    def test_load_from_tsv_file_synthetic(
+        self, tmp_path: Path
+    ) -> None:
+        nikl_file: Path = tmp_path / "nikl.tsv"
+        nikl_file.write_text(
+            "순위\t단어\t품사\t풀이\t등급\n"
+            "1\t가게\t명\t에 가다\tA\n"  # normal row
+            "2\t바나나\t명\n",  # short row: missing cells arrive as None
+            encoding="utf-8",
+        )
+        cm: data_manager.DataManager = data_manager.DataManager(source="nikl")
+        cm.load_from_tsv_file(file_path=str(nikl_file))
+        by_word: dict[str, dict[str, str]] = {
+            entry["word"]: entry for entry in cm.entries
+        }
+        assert by_word["가게"]["explanation"] == "에 가다"
+        assert by_word["바나나"]["explanation"] == ""  # None handled via `or ""`
+        assert by_word["바나나"]["level"] == ""
+
+        topik_file: Path = tmp_path / "topik.tsv"
+        topik_file.write_text(
+            "수준\t어휘\t길잡이말\t품사\t\n"  # trailing empty column like the real files
+            "초급\t글쎄요\t글쎄요\t감탄사\t\n"
+            "초급\t일곱\t\t수사/관형사\t\n",  # multi part of speech -> fan-out
+            encoding="utf-8",
+        )
+        cm = data_manager.DataManager(source="topik")
+        cm.load_from_tsv_file(file_path=str(topik_file))
+        assert len(cm.entries) == 3  # 1 + 2 (fan-out)
+        assert [
+            entry["part_of_speech"] for entry in cm.entries if entry["word"] == "일곱"
+        ] == ["수사", "관형사"]
+        assert all(entry["source"] == "topik" for entry in cm.entries)
+
     def test_entries_are_tagged_with_source(
         self, data_manager_instance: data_manager.DataManager
     ) -> None:
@@ -134,6 +183,43 @@ class TestDataManager:
         # ignoring type to be able to test private method
         result: list[str] = cm._process_part_of_speech(part_of_speech=part_of_speech)  # type: ignore
         assert result == expected
+
+    @pytest.mark.parametrize(
+        "explanation, expected",
+        [
+            ("를 g다", "를 하다"),
+            ("에서 연습핟", "에서 연습하다"),
+            ("경찰 수가", "경찰 수사"),
+            ("대적할 만함", "대적할 만한"),
+        ],
+    )
+    def test__process_explanation_error_corrections(
+        self,
+        data_manager_instance: data_manager.DataManager,
+        explanation: str,
+        expected: str,
+    ) -> None:
+        cm: data_manager.DataManager = data_manager_instance
+        result: dict[str, str] = cm._process_explanation(explanation=explanation)  # type: ignore
+        assert result["explanation"] == expected
+
+    def test__process_entry_expands_multiple_parts_of_speech(
+        self, data_manager_instance: data_manager.DataManager
+    ) -> None:
+        result: list[dict[str, str]] = data_manager_instance._process_entry(  # type: ignore
+            {
+                "어휘": "일곱",
+                "품사": "수사·관형사/명사",
+                "길잡이말": "일곱",
+                "수준": "초급",
+            }
+        )
+        assert [entry["part_of_speech"] for entry in result] == [
+            "수사",
+            "관형사",
+            "명사",
+        ]
+        assert all(entry["word"] == "일곱" and entry["level"] == "초급" for entry in result)
 
     @pytest.mark.parametrize(
         "explanation, expected",

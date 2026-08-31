@@ -100,6 +100,8 @@ def test_split_text(
             ["korean", "hanja", "english"],
             {"korean": True, "hanja": True, "english": True},
         ),
+        # unsupported types are reported as False
+        ("안녕", ["klingon"], {"klingon": False}),
     ],
 )
 def test_detect_languages(
