@@ -18,7 +18,7 @@ def test_main_function_generates_target_tsv(session_temp_dir: Path) -> None:
 
     tmp_nikl_tsv: str = os.path.join(session_temp_dir, "nikl.tsv")
     shutil.copy2(
-        "/path/to/nikl_tsv.tsv",
+        "/path/to/nikl.tsv",
         tmp_nikl_tsv,
     )
 
