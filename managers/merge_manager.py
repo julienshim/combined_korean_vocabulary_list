@@ -4,28 +4,35 @@ from collections import defaultdict
 
 
 class MergeManager:
+    """Merges NIKL and TOPIK entries into a single combined vocabulary list."""
+
     def __init__(self) -> None:
         self.entries: list[dict[str, str]] = []
 
     def load_entries(self, entries: list[dict[str, str]]) -> None:
+        """Add entries to the internal list."""
         self.entries += entries
 
-    def sort_entries_by_keys(self, sorting_keys: list[str], reverse: bool = False):
-        result: list[dict[str, str]] = sorted(
+    def sort_entries_by_keys(
+        self, sorting_keys: list[str], reverse: bool = False
+    ) -> None:
+        """Sort the internal entries by the given keys in place."""
+        self.entries = sorted(
             self.entries,
-            key=lambda x: tuple(x.get(k, None) for k in sorting_keys),
+            key=lambda x: tuple(x.get(k, "") for k in sorting_keys),
             reverse=reverse,
         )
-        self.entries = result
 
     def get_entries(self) -> list[dict[str, str]]:
+        """Return the current entries."""
         return self.entries
 
     def _compare_and_return_longest(self, entries: list[str]) -> list[str]:
+        """Collapse a list down to its longest string when the others are substrings of it."""
         if not entries:
             return []
 
-        longest = max(entries, key=len)
+        longest: str = max(entries, key=len)
 
         for value in entries:
             if value != longest and value in longest:
@@ -33,16 +40,15 @@ class MergeManager:
 
         return entries  # Return original list if no match found
 
-    def _merge_entry_values(self, entries: list[dict[str, str]]) -> dict[str, str]:
+    def _merge_entry_values(
+        self, nikl: dict[str, str], topik: dict[str, str]
+    ) -> dict[str, str]:
+        """Combine one NIKL entry and one TOPIK entry into a single entry."""
         new_entry: dict[str, str] = {}
 
-        nikl: dict[str, str] = entries[0]
-        topik: dict[str, str] = entries[1]
-
-        new_entry["rank"] = (  # only topik has a rank
-            topik.get("rank") or nikl.get("rank") or ""
+        new_entry["rank"] = (  # only NIKL provides a rank
+            nikl.get("rank") or topik.get("rank") or ""
         )
-        new_entry["level"] = nikl.get("level") or topik.get("level") or ""
         # Explanded levels
         new_entry["nikl_level"] = nikl.get("level") or ""
         new_entry["topik_level"] = topik.get("level") or ""
@@ -75,58 +81,60 @@ class MergeManager:
         return new_entry
 
     def _expand_entries(self, entries: list[dict[str, str]]) -> list[dict[str, str]]:
+        """Split the generic level of single-source entries into nikl_level/topik_level."""
         expanded_entries: list[dict[str, str]] = []
         for entry in entries:
             expanded_entry: dict[str, str] = entry.copy()
-            is_topik = bool(re.search(r"[abcABC]", entry["level"]))
-            expanded_entry["topik_level"] = entry["level"] if is_topik else ""
-            expanded_entry["nikl_level"] = "" if is_topik else entry["level"]
+            expanded_entry["nikl_level"] = (
+                entry["level"] if entry.get("source") == "nikl" else ""
+            )
+            expanded_entry["topik_level"] = (
+                entry["level"] if entry.get("source") == "topik" else ""
+            )
             expanded_entries.append(expanded_entry)
         return expanded_entries
 
     def merge_entries(self) -> None:
+        """Merge entries that appear in both sources, keeping the rest as-is.
+
+        Entries are grouped by word and part of speech. A group holding exactly
+        one NIKL entry and one TOPIK entry is merged; anything else is kept
+        (with its level attributed to the correct source).
+        """
         results: list[dict[str, str]] = []
         # Merge - Step 1: Map Vocabulary Data by Word (Numberless)
         data_map: defaultdict[str, defaultdict[str, list[dict[str, str]]]] = (
             defaultdict(lambda: defaultdict(list))
         )
         for entry in self.entries:
-            """
-            I found that there is not reason to remove the number of word entries
-            because when we merge and count for alpha level count,
-            it always ends in a 0 (all nikl) or 2 (all TOPIK).
-            See alpha_level_count below.
-            """
-            # word_numberless = re.sub(r"[0-9]+", "", entry["word"])
             data_map[entry["word"]][entry["part_of_speech"]].append(entry)
 
         for _, word_dict in data_map.items():
             for _, entries in word_dict.items():
-                # Merge - Step 2: Handle lists of 2
-                if len(entries) == 2:
-                    """
-                    Test to see if we have 1 nikl entry and 1 TOPIK entry in each entries list
-                    YES - If we keep the number in word entries.
-                    No need to remove number per anote above.
-
-                    """
-                    # alpha_level_count = len(
-                    #     list(filter(lambda x: re.search(r"[a-z]", x["level"].lower()), entries))
-                    # )
-                    # if alpha_level_count != 1:
-                    #     print(alpha_level_count, entries)
-                    """Skip to sorting"""
-                    entries: list[dict[str, str]] = sorted(
-                        entries, key=lambda x: x["level"], reverse=True
+                # Merge - Step 2: Merge 1 NIKL entry with 1 TOPIK entry
+                if (
+                    len(entries) == 2
+                    and {entry.get("source") for entry in entries} == {"nikl", "topik"}
+                ):
+                    nikl_entry: dict[str, str] = next(
+                        entry for entry in entries if entry.get("source") == "nikl"
                     )
-                    merged_entry: dict[str, str] = self._merge_entry_values(entries)
+                    topik_entry: dict[str, str] = next(
+                        entry for entry in entries if entry.get("source") == "topik"
+                    )
+                    merged_entry: dict[str, str] = self._merge_entry_values(
+                        nikl=nikl_entry, topik=topik_entry
+                    )
                     results += [merged_entry]
                 else:
-                    expanded_entries = self._expand_entries(entries)
+                    expanded_entries: list[dict[str, str]] = self._expand_entries(
+                        entries
+                    )
                     results += expanded_entries
         self.entries = results
 
-    def create_tsv(self, file_path: str):
+    def create_tsv(self, file_path: str) -> None:
+        """Write the merged entries to a TSV file, sorted by Korean characters in the word."""
         data: list[dict[str, str]] = sorted(
             self.entries,
             key=lambda x: re.sub(
@@ -135,8 +143,8 @@ class MergeManager:
                 x["word"],
             ),
         )
-        with open(file_path, "w") as f:
-            headers = [
+        with open(file_path, "w", encoding="utf-8") as f:
+            headers: list[str] = [
                 "rank",
                 "word",
                 "part_of_speech",
@@ -149,7 +157,8 @@ class MergeManager:
             tsv_writer.writeheader()
 
             for entry in data:
-                del entry["level"]
+                entry.pop("source", None)
+                entry.pop("level", None)
                 tsv_writer.writerow(entry)
 
         print(f"Results written to {file_path}...")

@@ -1,4 +1,4 @@
-# Korean Vocabulary Database Seed (Version 2025.03.01)
+# Korean Vocabulary Database Seed (Version 2026.08.30)
 
 Using Python 3 to programmatically combine vocabulary lists from the National Institute of the Korean Language and TOPIK, outputting to TSV for future database seeding.
 
@@ -13,7 +13,17 @@ Using Python 3 to programmatically combine vocabulary lists from the National In
 
 ## Output File
 
-[Combined NIKL/TOPIK Vocabulary List (.tsv)](https://github.com/julienshim/combined_korean_vocabulary_list/blob/master/results.tsv)
+[Combined NIKL/TOPIK Vocabulary List (.tsv)](https://github.com/julienshim/combined_korean_word_list/blob/master/results.tsv)
+
+## Testing
+
+Tests use `pytest` (see `requirements-dev.txt`) and read the raw source files from `data/raw/` (download links above). Tests are skipped gracefully when `data/raw/` is missing.
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
 
 ## Keys
 
@@ -23,11 +33,11 @@ Using Python 3 to programmatically combine vocabulary lists from the National In
 * `en` - English
 * `ko` - Korean
 * `han` - Hanja
-* `&일` - Korean term dervied from 일본어 (Japanese language)
-* `&프` - Korean term dervied from 프랑스어 (French language)
+* `&일` - Korean term derived from 일본어 (Japanese language)
+* `&프` - Korean term derived from 프랑스어 (French language)
 * `&독` - Korean term derived from 독일어 (German language)
 * `&중` - Korean term derived from 중국어 (Chinese language)
-* `&이` - Korean term dericed from 이탈리아어 (Italian language)
+* `&이` - Korean term derived from 이탈리아어 (Italian language)
 
 ## Decisions
 
@@ -40,7 +50,7 @@ It's worth noting that TOPIK often provides more detailed part of speech informa
 | 일곱  | 수사 | 수사/관형사/명사 | 
 |   |  |  | 
 
-As shown, TOPIK identifies '일곱' as potentially functioning as a numeral (수사), determiner (관형사), or noun (명사), whereas NIKL categorizes it solely as a numeral (수사)."
+As shown, TOPIK identifies '일곱' as potentially functioning as a numeral (수사), determiner (관형사), or noun (명사), whereas NIKL categorizes it solely as a numeral (수사).
 
 > NIKL Part Of Speech
 
@@ -105,7 +115,7 @@ I found that TOPIK generally uses spaces to separate alternative parts of speech
 
 ### **`Explanation/Hanja splitting strategy`**
 
-1. Handle explnation values containing hanja
+1. Handle explanation values containing hanja
 - 1A. If the value contains a period (.), split it into two parts:
     - Move the hanja portion into the hanja column.
     - Keep the remaining portion as the new explanation value.
@@ -121,13 +131,13 @@ I found that TOPIK generally uses spaces to separate alternative parts of speech
 
 3. Handle pure hanja values without periods
 - If the value contains no English and no period, assume it is pure hanja:
-    -Set it to the hanja column.
-    -Leave the explanation column empty.
+    - Set it to the hanja column.
+    - Leave the explanation column empty.
 
 4. Default case for all other values
 - For all other values:
     - Keep the original value in the explanation column.
-    -Leave the hanja column empty.
+    - Leave the hanja column empty.
 
 ### **`Combining NIKL and TOPIK explanation`**
 
@@ -210,7 +220,7 @@ During my review of the NIKL and TOPIK vocabulary lists, I noticed several expla
 * 식물 (plant)
 * 꽃 (flower)
 
-### **`Issues`** 
+## **`Issues`** 
 
 > Issue: Errors found
 
@@ -224,19 +234,53 @@ During the data filtering process, several errors were identified and manually c
 | '대적할 만함' -> '대적할 만한'  | Should be '-한'                        |
 |                       |                                       |
 
+## Changelog
 
-### **`Changelog - 2025.03.01`** 
+### 2026.08.30
 
-**Major Changes**
+#### Bug Fixes
+- **Swapped level columns**: `nikl_level` and `topik_level` were interchanged in `results.tsv`. Entries are now tagged with their source (`nikl`/`topik`) by `DataManager`, and `MergeManager` uses that tag instead of guessing from the level value. `results.tsv` was regenerated.
+- **Robust explanation splitting**: explanations containing multiple periods no longer crash the split, and TSV files are now explicitly read and written as UTF-8.
+- **Unknown part of speech** values now raise a clear `ValueError` instead of an opaque `KeyError`.
 
-1. Complete Codebase Restructure
-    - Started from scratch with a new architecture
-    - Introduced DataManager class for data cleaning
-    - Created MergeManager class for data merging operations
-2. Enhanced Data Processing
-    - Implemented updated regex patterns for improved data parsing
-    - Focused on splitting hanja from explanation column into a dedicated hanja column
-    - Developed a simpler method for merging matching NIKL and TOPIK entry values
-3. Code Optimization
-    - Streamlined data cleaning and merging processes
-    - Improved efficiency in handling large datasets
+#### Testing
+- Tests no longer depend on machine-specific absolute paths. They resolve `data/raw/` relative to the repository and skip gracefully when the raw data is missing.
+- Added assertions that each level column only contains values from its own source, plus tests for `merge_entries`, `_expand_entries`, and `create_tsv`.
+
+#### Code
+- Merged the untracked `data_manager_new.py` experiment into `data_manager.py` and removed the duplicate.
+- Runtime timing in `main.py` now only runs when executed as a script.
+- Replaced placeholder docstrings with real ones.
+
+### 2025.03.28
+
+#### Improvements
+- **Type Hinting**: Added comprehensive type hinting throughout the codebase to enhance readability and maintainability.
+- **Code Refinement**: Implemented minor changes and adjustments to improve overall code quality and consistency.
+- **Doc Strings**: Added detailed doc strings to functions, classes, and modules to improve code documentation and developer understanding.
+
+#### Testing
+- **Initial Test Suite**: Introduced the project's first set of tests, establishing a foundation for future test-driven development and code reliability.
+  - Created initial test cases to cover core functionalities.
+  - Set up testing infrastructure using pytest.
+
+#### Project Structure
+- **Test Directory**: Added a new `tests/` directory to house all test files and related test utilities.
+
+### 2025.03.01
+
+#### Major Changes
+
+1. **Complete Codebase Restructure**
+   - Started from scratch with a new architecture
+   - Introduced DataManager class for data cleaning
+   - Created MergeManager class for data merging operations
+
+2. **Enhanced Data Processing**
+   - Implemented updated regex patterns for improved data parsing
+   - Focused on splitting hanja from explanation column into a dedicated hanja column
+   - Developed a simpler method for merging matching NIKL and TOPIK entry values
+
+3. **Code Optimization**
+   - Streamlined data cleaning and merging processes
+   - Improved efficiency in handling large datasets

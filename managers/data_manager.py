@@ -6,59 +6,64 @@ import utils.language_utils as language_utils
 
 
 class DataManager:
-    def __init__(self) -> None:
+    """Loads raw vocabulary TSV files (NIKL or TOPIK) and normalizes their entries."""
+
+    def __init__(self, source: str = "") -> None:
+        """Initialize with an empty entry list.
+
+        Args:
+            source: Origin of the loaded data, e.g. "nikl" or "topik".
+                Tagged onto every entry so downstream merging can tell sources apart.
+        """
+        self.source: str = source
         self.entries: list[dict[str, str]] = []
 
     def load_from_tsv_dir(self, directory: str) -> None:
+        """Load every .tsv file found in a directory."""
         for filename in os.listdir(directory):
             if filename.endswith(".tsv"):
                 file_path: str = os.path.join(directory, filename)
                 self.load_from_tsv_file(file_path)
 
     def load_from_tsv_file(self, file_path: str) -> None:
-        with open(file_path, "r", newline="") as tsv_file:
+        """Load and process a single TSV file into self.entries."""
+        with open(file_path, "r", newline="", encoding="utf-8") as tsv_file:
             reader = csv.DictReader(tsv_file, delimiter="\t")
             for row in reader:
-                processed_res: list[dict[str, str]] = self._process_entry(row)
-                self.entries += processed_res
+                self.entries.extend(self._process_entry(row))
 
     def _process_entry(self, entry: dict[str, str]) -> list[dict[str, str]]:
-        results: list[dict[str, str]] = []
-        """
-        NIKL
-        '순위' means 'Rank'
+        """Turn one raw row into one entry per part of speech.
 
-        A. '등급' means 'Grade' or 'Level'
-        B. '단어' means 'Word'
-        C. '품사' means 'Part of Speech'
-        D. '풀이' means 'Definition' or 'Explanation'
-        
-        TOPIK
-        A. '수준' means 'Level'
-        B. '어휘' means 'Vocabulary'
-        C. '품사' means 'Part of Speech'
-        D. '길잡이말' means 'Guide Phrase' or 'Example Usage'
+        Column names differ between sources:
+
+        NIKL: 순위 (rank), 등급 (level), 단어 (word), 품사 (pos), 풀이 (explanation)
+        TOPIK: 수준 (level), 어휘 (word), 품사 (pos), 길잡이말 (guide phrase)
         """
+        results: list[dict[str, str]] = []
 
         pos_res: list[str] = self._process_part_of_speech(entry.get("품사") or "")
         explanation_res: dict[str, str] = self._process_explanation(
             explanation=entry.get("풀이") or entry.get("길잡이말") or ""
         )
         for pos in pos_res:
-            tmp: dict[str, str] = {}
-            tmp["rank"] = entry.get("순위") or ""
-            tmp["level"] = entry.get("등급") or entry.get("수준") or ""
-            tmp["word"] = entry.get("단어") or entry.get("어휘") or ""
-            tmp["part_of_speech"] = pos or ""
-            tmp["explanation"] = explanation_res["explanation"]
-            tmp["hanja"] = explanation_res["hanja"]
+            tmp: dict[str, str] = {
+                "source": self.source,
+                "rank": entry.get("순위") or "",
+                "level": entry.get("등급") or entry.get("수준") or "",
+                "word": entry.get("단어") or entry.get("어휘") or "",
+                "part_of_speech": pos or "",
+                "explanation": explanation_res["explanation"],
+                "hanja": explanation_res["hanja"],
+            }
             results.append(tmp)
 
         return results
 
     def _process_part_of_speech(self, part_of_speech: str) -> list[str]:
+        """Map a source part-of-speech value onto a normalized, slash-separated list."""
         part_of_speech_reference: dict[str, str] = {
-            # go part of speech
+            # NIKL part of speech
             "감": "감탄사",
             "고": "고유 명사",
             "관": "관형사",
@@ -71,7 +76,7 @@ class DataManager:
             "수": "수사",
             "의": "의존명사",  # corrected from '의존 명사'
             "형": "형용사",
-            # topik part of speech
+            # TOPIK part of speech
             "감탄사": "감탄사",
             "관형사": "관형사",
             "관형사/수사": "관형사/수사",
@@ -116,10 +121,13 @@ class DataManager:
         # - "줄어든 말" (Abbreviated Word)
         """
 
+        if part_of_speech not in part_of_speech_reference:
+            raise ValueError(f"Unknown part of speech: {part_of_speech!r}")
+
         return part_of_speech_reference[part_of_speech].split("/")
 
     def _process_explanation(self, explanation: str) -> dict[str, str]:
-
+        """Split an explanation into explanation/hanja and apply known error corrections."""
         result: dict[str, str] = {"explanation": explanation, "hanja": ""}
 
         if not explanation:
@@ -145,9 +153,7 @@ class DataManager:
         )["hanja"]:
             # Case 1 - Has Period
             if re.search(r"\.", explanation):
-                h: str
-                e: str
-                h, e = explanation.split(".")
+                h, e = explanation.split(".", 1)
                 result["hanja"] = h.strip()
                 result["explanation"] = e.strip()
             else:
@@ -168,4 +174,5 @@ class DataManager:
         return result
 
     def get_entries(self) -> list[dict[str, str]]:
+        """Return the processed entries."""
         return self.entries

@@ -3,6 +3,11 @@ from collections.abc import Iterator
 
 
 def split_text(text: str, split_types: list[str]) -> dict[str, str]:
+    """Split text into the requested script types (hanja/english/korean).
+
+    Returns a dict with one key per split type holding the concatenated
+    characters of that type found in the text.
+    """
     patterns: dict[str, str] = {
         "hanja": r"[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]+",
         "english": r"[a-zA-Z]+",
@@ -25,6 +30,11 @@ def split_text(text: str, split_types: list[str]) -> dict[str, str]:
 
 
 def detect_languages(text: str, languages_to_detect: list[str]) -> dict[str, bool]:
+    """Check whether text contains characters of the requested script types.
+
+    Returns a dict mapping each requested type to True/False. Unsupported
+    types are reported as False.
+    """
     patterns: dict[str, str] = {
         "hanja": r"[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]",
         "english": r"[a-zA-Z]",

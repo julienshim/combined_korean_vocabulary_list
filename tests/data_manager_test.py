@@ -1,5 +1,3 @@
-import os
-import shutil
 from pathlib import Path
 
 import pytest
@@ -8,18 +6,13 @@ from managers import data_manager
 
 
 @pytest.fixture(scope="function")
-def session_temp_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return tmp_path_factory.mktemp(".tmp_test_dir")
-
-
-# function scope as we do not carry the instance across all tests
-@pytest.fixture(scope="function")
 def data_manager_instance() -> data_manager.DataManager:
-    return data_manager.DataManager()
+    # function scope as we do not carry the instance across all tests
+    return data_manager.DataManager(source="nikl")
 
 
 class TestDataManager:
-    def test_initilization(
+    def test_initialization(
         self, data_manager_instance: data_manager.DataManager
     ) -> None:
         assert isinstance(data_manager_instance, data_manager.DataManager)
@@ -28,16 +21,10 @@ class TestDataManager:
     def test_load_from_tsv_dir(
         self,
         data_manager_instance: data_manager.DataManager,
-        session_temp_dir: str,
+        topik_dir: Path,
     ) -> None:
-        tmp_dir: str = os.path.join(session_temp_dir, "topik")
-        shutil.copytree(
-            "/path/to/topik_dir",
-            tmp_dir,
-        )
-
         cls: data_manager.DataManager = data_manager_instance
-        cls.load_from_tsv_dir(directory=tmp_dir)
+        cls.load_from_tsv_dir(directory=str(topik_dir))
 
         # count: 1963 초, 4029 중 as calc: (num_entries, num_·, num_/)
         count: int = (1847 + 93 + 23) + (3873 + 73 + 83)
@@ -45,39 +32,45 @@ class TestDataManager:
         assert result == count
 
     @pytest.mark.parametrize(
-        "file_path, expected",
+        "file, expected",
         [
-            (
-                "/path/to/nikl.tsv",
-                5965,
-            ),
-            (
-                "/path/to/topik_dir/초급.tsv",
-                1963,
-            ),
-            (
-                "/path/to/topik_dir/중급.tsv",
-                4029,
-            ),
+            ("nikl", 5965),
+            ("1,847", 1963),
+            ("3,873", 4029),
         ],
     )
     def test_load_from_tsv_file(
         self,
         data_manager_instance: data_manager.DataManager,
-        session_temp_dir: str,
-        file_path: str,
+        nikl_tsv: Path,
+        topik_dir: Path,
+        file: str,
         expected: int,
     ) -> None:
-        tmp_tsv: str = os.path.join(session_temp_dir, "nikl.tsv")
-        shutil.copy2(
-            file_path,
-            tmp_tsv,
-        )
+        if file == "nikl":
+            file_path: Path = nikl_tsv
+        else:
+            candidates = [f for f in topik_dir.glob("*.tsv") if file in f.name]
+            assert len(candidates) == 1, f"Expected one tsv matching {file!r}"
+            file_path = candidates[0]
 
         cls: data_manager.DataManager = data_manager_instance
-        cls.load_from_tsv_file(file_path=tmp_tsv)
+        cls.load_from_tsv_file(file_path=str(file_path))
         result: int = len(cls.entries)
         assert result == expected
+
+    def test_entries_are_tagged_with_source(
+        self, data_manager_instance: data_manager.DataManager
+    ) -> None:
+        result: list[dict[str, str]] = data_manager_instance._process_entry(  # type: ignore
+            {"단어": "가게", "품사": "명", "풀이": "에 가다", "등급": "A", "순위": "1"}
+        )
+        assert [entry["source"] for entry in result] == ["nikl"]
+
+    def test_unknown_part_of_speech_raises(self) -> None:
+        cm: data_manager.DataManager = data_manager.DataManager()
+        with pytest.raises(ValueError, match="Unknown part of speech"):
+            cm._process_part_of_speech(part_of_speech="??")  # type: ignore
 
     @pytest.mark.parametrize(
         "part_of_speech, expected",
@@ -156,6 +149,11 @@ class TestDataManager:
                 {"explanation": "", "hanja": "孝道-"},
             ),  # pure hanja (even with symbols)
             ("橫斷步道", {"explanation": "", "hanja": "橫斷步道"}),  # pure hanja
+            # multiple periods must not crash the split
+            (
+                "漢. 첫. 두번째",
+                {"explanation": "첫. 두번째", "hanja": "漢"},
+            ),
         ],
     )
     def test__process_explanation(

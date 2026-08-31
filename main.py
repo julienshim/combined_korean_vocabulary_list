@@ -4,16 +4,15 @@ import time
 import managers.data_manager as data_manager
 import managers.merge_manager as merge_manager
 
-start_time: float = time.time()
-
 
 def main(results_tsv: str, nikl_tsv: str, topik_dir: str) -> None:
-    # Date Managers
-    nikl_data_manager = data_manager.DataManager()
+    """Load NIKL and TOPIK vocabulary data, merge it, and write the combined TSV."""
+    # Data Managers
+    nikl_data_manager = data_manager.DataManager(source="nikl")
     nikl_data_manager.load_from_tsv_file(file_path=nikl_tsv)
     nikl_data: list[dict[str, str]] = nikl_data_manager.get_entries()
 
-    topik_data_manager = data_manager.DataManager()
+    topik_data_manager = data_manager.DataManager(source="topik")
     topik_data_manager.load_from_tsv_dir(directory=topik_dir)
     topik_data: list[dict[str, str]] = topik_data_manager.get_entries()
 
@@ -27,6 +26,7 @@ def main(results_tsv: str, nikl_tsv: str, topik_dir: str) -> None:
 
 
 def create_parser() -> argparse.ArgumentParser:
+    """Build the command line argument parser."""
     parser = argparse.ArgumentParser(description="Process vocabulary data.")
     parser.add_argument(
         "-r",
@@ -49,6 +49,7 @@ def create_parser() -> argparse.ArgumentParser:
 
 
 if __name__ == "__main__":
+    start_time: float = time.time()
     parser: argparse.ArgumentParser = create_parser()
     args: argparse.Namespace = parser.parse_args()
     main(
@@ -56,5 +57,4 @@ if __name__ == "__main__":
         nikl_tsv=args.nikl_tsv,
         topik_dir=args.topik_dir,
     )
-
-print("--- %s seconds ---" % (time.time() - start_time))
+    print("--- %s seconds ---" % (time.time() - start_time))
